@@ -32,7 +32,7 @@ The folder `auto_edit_out` is the default. The script makes it, then puts these 
 
 - `raw.mp4` — the full VOD. It stays in the folder.
 - `short1.mp4`, `short2.mp4`, `short3.mp4` — vertical 30 s Shorts from high-action parts.
-- `highlight_long.mp4` — high-action parts joined, up to 11 parts of 60 s each.
+- `highlight_long.mp4` — high-action parts joined, up to 11 parts, each up to 60 s.
 - `segments.txt` — the start and end times the script used.
 - `clip_sources.txt` — the Twitch VOD link and time for each clip. Use this link to find the clip in the VOD at any time.
 
@@ -40,18 +40,20 @@ How it works:
 
 1. `yt-dlp` downloads the VOD to `raw.mp4`.
 2. The script checks sound and picture motion in 0.5 s steps. It marks a part as action when both are high.
-3. It picks up to 3 Shorts of 30 s and up to 11 highlight parts of 60 s. The parts do not overlap within each group.
+3. It picks up to 3 Shorts of 30 s and up to 11 highlight parts of up to 60 s. It picks clean 60 s parts first. If clean time is left but no full 60 s window fits, it adds shorter clean parts of 50, 40, 30 or 20 s. The parts do not overlap within each group.
 4. Each clip must have action at its start and end. It checks the 1.5 s around both edges. Static screens such as the pre-round countdown map, the operator menu, downed screens, and death screens with a side portrait fail this check. It also skips windows with too much low-action time.
-5. It calls `make_short.sh` and `make_highlight.sh` from the script folder. You can start the script from any folder.
-6. It writes `clip_sources.txt` with a timed link for each clip, for example:
+5. It finds death, downed, and menu screens inside the clip too. A bad screen is a still left panel (death card or menu) for 1.5 s or more, a still far-left card (short death card or killcam) for 1.5 s or more, a teal RESCUING strip on the left card, or the teal REQUEST HELP bar of a downed screen for 1 s or more. It also marks 1 s before and after each bad screen as a safety margin. A part with a bad screen inside is not used. If a VOD has no clean part of 20 s or more, the script uses the best part anyway so the highlight is not empty.
+6. It calls `make_short.sh` and `make_highlight.sh` from the script folder. You can start the script from any folder.
+7. It writes `clip_sources.txt` with a timed link for each clip, for example:
    `short1.mp4 | 00:00:10-00:00:40 | https://www.twitch.tv/videos/2953683725?t=0h0m10s`
 
 Short VODs:
 
 - The count of clips follows the VOD length: 1 clip for each full 30 s (Shorts) or 60 s (highlight part), up to the limits above.
-- Every Short is 30 s and every highlight part is 60 s. A short piece at the end of the VOD is not used. If there is no room for a full clip, the script makes fewer clips.
+- Every Short is 30 s. Every highlight part is up to 60 s, and a clean part can be shorter, down to 20 s. If there is no room for a clip, the script makes fewer clips.
 - If a short VOD has too few parts with action at both edges, the script relaxes the edge and interior checks in steps.
-- A VOD of 167 s (2:47) can make 3 Shorts and 2 highlight parts.
+- If a short VOD has too few clean Shorts, the script uses the best Shorts it has so you still get the full count. A VOD of 167 s (2:47) makes 3 Shorts and 2 clean highlight parts of 50 s.
+- The script uses only clean parts and does not fill a gap with bad screens. When clean time is left but no full 60 s window fits, it uses shorter clean parts. For example, VOD 2952661774 makes 11 clean parts, from 20 s to 60 s each.
 - A VOD shorter than 30 s makes one Short of the full VOD length.
 
 Check the result before posting: look at frames at the start and end of each clip, and set the title, description and tags from `text-templates.md`.
