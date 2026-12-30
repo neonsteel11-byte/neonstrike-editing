@@ -15,6 +15,6 @@ bash "$script_dir/normalize_audio.sh" "$tmp/a_in.wav" "$tmp/a_out.wav" -18 -1.5
 ffmpeg -nostdin -y -v error -ss "$start" -t "$dur" -i "$in" -i "$tmp/a_out.wav" \
   -map 0:v:0 -map 1:a:0 \
   -vf "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=1080:1920:flags=lanczos" \
-  -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p \
-  -c:a aac -b:a 128k -movflags +faststart "$out"
+  -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p \
+  -c:a aac -b:a 192k -movflags +faststart "$out"
 echo "Saved: $out"

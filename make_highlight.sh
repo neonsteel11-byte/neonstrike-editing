@@ -29,6 +29,6 @@ bash "$script_dir/normalize_audio.sh" "$tmp/a_raw.wav" "$tmp/a_norm.wav" -18 -1.
 ffmpeg -nostdin -y -v error -i "$in" -i "$tmp/a_norm.wav" \
   -filter_complex "${vfilters}${vinputs}concat=n=${n}:v=1:a=0[v]" \
   -map "[v]" -map 1:a:0 \
-  -c:v libx264 -preset veryfast -crf 21 -pix_fmt yuv420p \
-  -c:a aac -b:a 160k -movflags +faststart "$out"
+  -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p \
+  -c:a aac -b:a 192k -movflags +faststart "$out"
 echo "Saved: $out"
