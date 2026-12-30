@@ -12,8 +12,12 @@ mkdir -p "$work"
 work="$(cd "$work" && pwd)"
 cd "$work"
 
-echo "==> Downloading $url"
-yt-dlp -o raw.mp4 "$url"
+if [ -f raw.mp4 ]; then
+  echo "==> raw.mp4 already present, skipping download"
+else
+  echo "==> Downloading $url"
+  yt-dlp -o raw.mp4 "$url"
+fi
 
 echo "==> Finding action parts"
 python3 - > segments.txt <<'PY'
@@ -21,13 +25,9 @@ import re, subprocess, math, array
 
 video = "raw.mp4"
 SHORT_LEN = 30
-LONG_LEN = 60
-LONG_MIN = 20
-LONG_STEPS = (60, 50, 40, 30, LONG_MIN)
 MAX_SHORTS = 3
-MAX_LONG_PARTS = 11
 BIN = 0.5
-MOTION_MIN = 10.0
+MOTION_MIN = 6.0
 AUDIO_MIN = -78.0
 AUDIO_LOW = -80.0
 LEFT_STATIC_MAX = 0.50
@@ -270,7 +270,7 @@ def build_candidates(length, min_frac, strict, clean):
 def collect_parts(length, count, clean):
     # Try the strict checks first. If a very short VOD has too few good parts,
     # relax the edge and interior checks in steps.
-    tiers = [(GOOD_FRACTION, True), (0.60, True), (0.45, False), (0.20, False)]
+    tiers = [(0.40, True), (0.30, True), (0.20, False), (0.10, False)]
     best = []
     for min_frac, strict in tiers:
         chosen = []
@@ -285,98 +285,8 @@ def collect_parts(length, count, clean):
             break
     return sorted(best)
 
-def collect_long_clean(count):
-    # Clean 60 s parts come first. When clean time is left but no full 60 s
-    # clean window fits, add shorter clean parts down to LONG_MIN seconds.
-    tiers = [(GOOD_FRACTION, True), (0.60, True), (0.45, False), (0.20, False)]
-    chosen = []
-    for min_frac, strict in tiers:
-        for length in LONG_STEPS:
-            if len(chosen) >= count:
-                break
-            for sc, s, e in build_candidates(length, min_frac, strict, True):
-                if len(chosen) >= count:
-                    break
-                if all(s >= ce or e <= cs for cs, ce in chosen):
-                    chosen.append((s, e))
-        if len(chosen) >= count:
-            break
-    return sorted(chosen)
-
 def pick_parts(length, count, fallback_short, fallback_empty):
     # Clean parts come first. Use parts with bad screens only as a last resort:
     # Shorts when the VOD has too few clean Shorts, and one highlight when the
     # VOD has no clean part at all.
-    clean_pick = collect_parts(length, count, True)
-    need_fallback = ((fallback_short and len(clean_pick) < count)
-                     or (fallback_empty and not clean_pick))
-    if need_fallback:
-        dirty_pick = collect_parts(length, count, False)
-        if len(dirty_pick) > len(clean_pick):
-            clean_pick = dirty_pick
-    return clean_pick
-
-def pick_long_parts(count):
-    clean_pick = collect_long_clean(count)
-    if not clean_pick:
-        dirty_pick = collect_parts(LONG_LEN, count, False)
-        if len(dirty_pick) > len(clean_pick):
-            clean_pick = dirty_pick
-    return clean_pick
-
-n_shorts = max(1, min(MAX_SHORTS, int(dur // SHORT_LEN))) if dur >= SHORT_LEN else 1
-n_longs = max(1, min(MAX_LONG_PARTS, int(dur // LONG_LEN))) if dur >= LONG_LEN else 1
-shorts = pick_parts(SHORT_LEN, n_shorts, True, True)
-longs = pick_long_parts(n_longs)
-
-for start, end in shorts:
-    print(f"SHORT {int(round(start))} {int(round(end - start))}")
-print("LONG=" + " ".join(f"{int(round(s))}:{int(round(e))}" for s, e in longs))
-PY
-
-echo "==> Making Shorts"
-i=1
-while read -r tag s d; do
-  [ "$tag" = "SHORT" ] || continue
-  bash "$script_dir/make_short.sh" raw.mp4 "$s" "$d" "short${i}.mp4" < /dev/null
-  i=$((i+1))
-done < segments.txt
-
-echo "==> Making long highlight"
-mapfile -t long_tokens < <(sed -n 's/^LONG=//p' segments.txt | tr ' ' '\n' | grep -v '^$')
-bash "$script_dir/make_highlight.sh" raw.mp4 highlight_long.mp4 "${long_tokens[@]}"
-
-echo "==> Writing clip sources"
-seg_to_hms() {
-  local t=$1
-  printf '%02d:%02d:%02d' $((t/3600)) $(((t%3600)/60)) $((t%60))
-}
-vod_at() {
-  local t=$1
-  printf '%s?t=%dh%dm%ds' "${url%%\?*}" $((t/3600)) $(((t%3600)/60)) $((t%60))
-}
-{
-  echo "VOD: $url"
-  echo "VOD file: raw.mp4 (full stream, kept in this folder)"
-  echo
-  i=1
-  while read -r tag s d; do
-    [ "$tag" = "SHORT" ] || continue
-    e=$((s + d))
-    printf 'short%d.mp4 | %s-%s | %s\n' "$i" "$(seg_to_hms "$s")" "$(seg_to_hms "$e")" "$(vod_at "$s")"
-    i=$((i+1))
-  done < segments.txt
-  part=1
-  for tok in "${long_tokens[@]}"; do
-    s="${tok%%:*}"; e="${tok##*:}"
-    printf 'highlight_long.mp4 | part %d: %s-%s | %s\n' "$part" "$(seg_to_hms "$s")" "$(seg_to_hms "$e")" "$(vod_at "$s")"
-    part=$((part+1))
-  done
-} > clip_sources.txt
-
-echo "==> Done"
-ls -lh short*.mp4 highlight_long.mp4 clip_sources.txt 2>/dev/null
-echo "Segments used:"
-cat segments.txt
-echo "Clip sources (VOD link and time for each clip):"
-cat clip_sources.txt
+    clean_pick = collect_
