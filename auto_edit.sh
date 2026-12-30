@@ -289,4 +289,80 @@ def pick_parts(length, count, fallback_short, fallback_empty):
     # Clean parts come first. Use parts with bad screens only as a last resort:
     # Shorts when the VOD has too few clean Shorts, and one highlight when the
     # VOD has no clean part at all.
-    clean_pick = collect_
+    clean_pick = collect_parts(length, count, True)
+    need_fallback = ((fallback_short and len(clean_pick) < count)
+                     or (fallback_empty and not clean_pick))
+    if need_fallback:
+        dirty_pick = collect_parts(length, count, False)
+        if len(dirty_pick) > len(clean_pick):
+            clean_pick = dirty_pick
+    return clean_pick
+
+n_shorts = max(1, min(MAX_SHORTS, int(dur // SHORT_LEN))) if dur >= SHORT_LEN else 1
+shorts = pick_parts(SHORT_LEN, n_shorts, True, True)
+# Highlight: maximal clean runs (no death, downed, or menu screen inside),
+# at least 5 s long, in time order. Clean content only.
+longs = []
+i = 0
+while i < n:
+    if not bad[i]:
+        j = i
+        while j + 1 < n and not bad[j + 1]:
+            j += 1
+        if (j - i + 1) * BIN >= 5.0:
+            longs.append((i * BIN, (j + 1) * BIN))
+        i = j + 1
+    else:
+        i += 1
+
+for start, end in shorts:
+    print(f"SHORT {int(round(start))} {int(round(end - start))}")
+print("LONG=" + " ".join(f"{int(round(s))}:{int(round(e))}" for s, e in longs))
+PY
+
+echo "==> Making Shorts"
+i=1
+while read -r tag s d; do
+  [ "$tag" = "SHORT" ] || continue
+  bash "$script_dir/make_short.sh" raw.mp4 "$s" "$d" "short${i}.mp4" < /dev/null
+  i=$((i+1))
+done < segments.txt
+
+echo "==> Making long highlight"
+mapfile -t long_tokens < <(sed -n 's/^LONG=//p' segments.txt | tr ' ' '\n' | grep -v '^$')
+bash "$script_dir/make_highlight.sh" raw.mp4 highlight_long.mp4 "${long_tokens[@]}"
+
+echo "==> Writing clip sources"
+seg_to_hms() {
+  local t=$1
+  printf '%02d:%02d:%02d' $((t/3600)) $(((t%3600)/60)) $((t%60))
+}
+vod_at() {
+  local t=$1
+  printf '%s?t=%dh%dm%ds' "${url%%\?*}" $((t/3600)) $(((t%3600)/60)) $((t%60))
+}
+{
+  echo "VOD: $url"
+  echo "VOD file: raw.mp4 (full stream, kept in this folder)"
+  echo
+  i=1
+  while read -r tag s d; do
+    [ "$tag" = "SHORT" ] || continue
+    e=$((s + d))
+    printf 'short%d.mp4 | %s-%s | %s\n' "$i" "$(seg_to_hms "$s")" "$(seg_to_hms "$e")" "$(vod_at "$s")"
+    i=$((i+1))
+  done < segments.txt
+  part=1
+  for tok in "${long_tokens[@]}"; do
+    s="${tok%%:*}"; e="${tok##*:}"
+    printf 'highlight_long.mp4 | part %d: %s-%s | %s\n' "$part" "$(seg_to_hms "$s")" "$(seg_to_hms "$e")" "$(vod_at "$s")"
+    part=$((part+1))
+  done
+} > clip_sources.txt
+
+echo "==> Done"
+ls -lh short*.mp4 highlight_long.mp4 clip_sources.txt 2>/dev/null
+echo "Segments used:"
+cat segments.txt
+echo "Clip sources (VOD link and time for each clip):"
+cat clip_sources.txt
